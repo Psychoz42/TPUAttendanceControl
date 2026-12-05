@@ -24,6 +24,7 @@ services:
       - caddy_config:/config
 
   frontend:
+    image: tpu-attendance-frontend:${TAG:-latest}
     build:
       context: ${FRONTEND_PATH:?}
       network: host
@@ -35,6 +36,7 @@ services:
       - "127.0.0.1:3000:3000"
 
   backend:
+    image: tpu-attendance-backend:${TAG:-latest}
     build:
       context: ..
       network: host

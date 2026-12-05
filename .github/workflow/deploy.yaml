@@ -1,0 +1,45 @@
+name: Deploy
+on:
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+
+env:
+  COMPOSE_FILE: backend/deploy/docker-compose.yaml
+  COMPOSE_ENV_FILES: /opt/tpu-attendance/.env   # Docker Compose 2.24+
+  FRONTEND_PATH: ../../frontend                 # относительно backend/deploy
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    concurrency: deploy-production
+    env:
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker compose build backend frontend
+
+      - name: Migrate                # при ошибке приложение не заменяется
+        run: docker compose run --rm migrate
+
+      - name: Start or rollback
+        run: |
+          STATE="$HOME/.tpu_attendance_tag"
+          check() {
+            curl -sS -o /dev/null --retry 20 --retry-delay 3 --retry-all-errors "$1"
+          }
+          if docker compose up -d --no-build --wait --wait-timeout 180 \
+             && check http://127.0.0.1:8080/ && check http://127.0.0.1:3000/; then
+            echo "$TAG" > "$STATE"
+          else
+            docker compose logs --tail=100
+            if [ -f "$STATE" ]; then
+              TAG="$(cat "$STATE")" docker compose up -d --no-build --no-deps backend frontend
+            fi
+            exit 1
+          fi
+
+      - name: Reload Caddy           # чтобы подхватить новый Caddyfile
+        run: docker compose up -d --no-deps --force-recreate caddy
