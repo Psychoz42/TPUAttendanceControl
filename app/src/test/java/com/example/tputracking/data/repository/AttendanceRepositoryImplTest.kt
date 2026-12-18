@@ -6,6 +6,8 @@ import com.example.tputracking.data.local.entity.AttendanceEntity
 import com.example.tputracking.data.remote.api.AttendanceApiService
 import com.example.tputracking.domain.model.ScanErrorReason
 import com.example.tputracking.domain.model.ScanException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -189,6 +191,14 @@ class AttendanceRepositoryImplTest {
 
         override fun getAttendancePaging(): PagingSource<Int, AttendanceEntity> =
             throw UnsupportedOperationException()
+
+        override fun getAttendancePagingFiltered(query: String): PagingSource<Int, AttendanceEntity> =
+            throw UnsupportedOperationException()
+
+        override fun observeCount(): Flow<Int> = flowOf(items.size)
+
+        override fun observeSubjects(): Flow<List<String>> =
+            flowOf(items.map { it.subject }.distinct().sorted())
 
         override suspend fun insertAll(items: List<AttendanceEntity>) {
             this.items += items
