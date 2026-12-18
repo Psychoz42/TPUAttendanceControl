@@ -35,18 +35,24 @@ private val Context.dataStore by preferencesDataStore(
 private object EncryptLegacyUserMigration : DataMigration<Preferences> {
 
     override suspend fun shouldMigrate(currentData: Preferences): Boolean =
-        currentData.contains(LEGACY_KEY_USERNAME)
+        currentData.contains(LEGACY_KEY_USERNAME) ||
+            currentData.contains(LEGACY_KEY_FULL_NAME) ||
+            currentData.contains(LEGACY_KEY_EMAIL) ||
+            currentData.contains(LEGACY_KEY_GROUP)
 
     override suspend fun migrate(currentData: Preferences): Preferences {
         val prefs = currentData.toMutablePreferences()
-        val legacyUser = User(
-            username = prefs[LEGACY_KEY_USERNAME] ?: "",
-            fullName = prefs[LEGACY_KEY_FULL_NAME] ?: "",
-            email = prefs[LEGACY_KEY_EMAIL] ?: "",
-            group = prefs[LEGACY_KEY_GROUP] ?: "",
-            role = ""
-        )
-        prefs[KEY_USER_ENCRYPTED] = cryptoManager.encrypt(legacyUser.toJson())
+        val legacyUsername = prefs[LEGACY_KEY_USERNAME]
+        if (!legacyUsername.isNullOrBlank()) {
+            val legacyUser = User(
+                username = legacyUsername,
+                fullName = prefs[LEGACY_KEY_FULL_NAME] ?: "",
+                email = prefs[LEGACY_KEY_EMAIL] ?: "",
+                group = prefs[LEGACY_KEY_GROUP] ?: "",
+                role = ""
+            )
+            prefs[KEY_USER_ENCRYPTED] = cryptoManager.encrypt(legacyUser.toJson())
+        }
         prefs.remove(LEGACY_KEY_USERNAME)
         prefs.remove(LEGACY_KEY_FULL_NAME)
         prefs.remove(LEGACY_KEY_EMAIL)
@@ -87,19 +93,19 @@ private fun userFromJson(json: String): User? =
  * Токен хранится отдельно от профиля: [User] попадает в состояние UI, а токену там не место.
  * Профиль без токена означает истёкшую сессию: история и email сохраняются до нового входа.
  */
-class UserPreferences(private val context: Context) {
+class UserPreferences(private val context: Context) : SessionStorage {
 
-    val user: Flow<User?> = context.dataStore.data.map { prefs ->
+    override val user: Flow<User?> = context.dataStore.data.map { prefs ->
         val encrypted = prefs[KEY_USER_ENCRYPTED] ?: return@map null
         cryptoManager.decrypt(encrypted)?.let(::userFromJson)
     }.flowOn(Dispatchers.IO)
 
-    val token: Flow<String?> = context.dataStore.data.map { prefs ->
+    override val token: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[KEY_TOKEN_ENCRYPTED]?.let(cryptoManager::decrypt)
     }.flowOn(Dispatchers.IO)
 
     /** Профиль и токен пишутся одним edit, чтобы не получить половину сессии. */
-    suspend fun saveSession(user: User, token: String) {
+    override suspend fun saveSession(user: User, token: String) {
         val (encryptedUser, encryptedToken) = withContext(Dispatchers.IO) {
             cryptoManager.encrypt(user.toJson()) to cryptoManager.encrypt(token)
         }
@@ -110,13 +116,13 @@ class UserPreferences(private val context: Context) {
     }
 
     /** Сбрасывает только токен: профиль нужен, чтобы отличить истёкшую сессию от выхода. */
-    suspend fun clearToken() {
+    override suspend fun clearToken() {
         context.dataStore.edit { prefs ->
             prefs.remove(KEY_TOKEN_ENCRYPTED)
         }
     }
 
-    suspend fun clear() {
+    override suspend fun clear() {
         context.dataStore.edit { prefs ->
             prefs.clear()
         }

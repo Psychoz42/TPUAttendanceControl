@@ -1,6 +1,6 @@
 package com.example.tputracking.data.repository
 
-import com.example.tputracking.data.local.UserPreferences
+import com.example.tputracking.data.local.SessionStorage
 import com.example.tputracking.data.local.dao.AttendanceDao
 import com.example.tputracking.data.local.security.JwtExpiry
 import com.example.tputracking.data.remote.ApiErrorMessages
@@ -22,7 +22,7 @@ import java.io.IOException
 
 class AuthRepositoryImpl(
     private val api: AuthApiService,
-    private val userPreferences: UserPreferences,
+    private val userPreferences: SessionStorage,
     private val attendanceDao: AttendanceDao
 ) : AuthRepository {
 

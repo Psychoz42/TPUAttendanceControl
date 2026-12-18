@@ -1,7 +1,7 @@
 package com.example.tputracking.data.local.security
 
-import android.util.Base64
-import org.json.JSONObject
+import com.google.gson.JsonParser
+import okio.ByteString.Companion.decodeBase64
 
 /**
  * Срок действия JWT из поля `exp` (секунды Unix).
@@ -13,11 +13,10 @@ object JwtExpiry {
     fun isExpired(token: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
         val expSeconds = try {
             val payload = token.split(".").getOrNull(1) ?: return false
-            val json = String(
-                Base64.decode(payload, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP),
-                Charsets.UTF_8
-            )
-            JSONObject(json).optLong("exp", 0L)
+            val bytes = payload.decodeBase64()?.toByteArray() ?: return false
+            val json = String(bytes, Charsets.UTF_8)
+            val expElement = JsonParser.parseString(json).asJsonObject.get("exp")
+            if (expElement != null && expElement.isJsonPrimitive) expElement.asLong else 0L
         } catch (e: Exception) {
             0L
         }

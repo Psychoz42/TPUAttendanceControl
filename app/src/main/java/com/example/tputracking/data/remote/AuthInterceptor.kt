@@ -1,6 +1,6 @@
 package com.example.tputracking.data.remote
 
-import com.example.tputracking.data.local.UserPreferences
+import com.example.tputracking.data.local.SessionStorage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
@@ -11,7 +11,7 @@ import okhttp3.Response
  * На `/auth/login` заголовок не нужен. Ответ 401 сбрасывает токен: приложение откроет экран входа.
  */
 class AuthInterceptor(
-    private val userPreferences: UserPreferences
+    private val sessionStorage: SessionStorage
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -20,7 +20,7 @@ class AuthInterceptor(
             return chain.proceed(request)
         }
 
-        val token = runBlocking { userPreferences.token.first() }
+        val token = runBlocking { sessionStorage.token.first() }
         val authorized = if (token != null) {
             request.newBuilder().header("Authorization", "Bearer $token").build()
         } else {
@@ -29,7 +29,7 @@ class AuthInterceptor(
 
         val response = chain.proceed(authorized)
         if (response.code == 401) {
-            runBlocking { userPreferences.clearToken() }
+            runBlocking { sessionStorage.clearToken() }
         }
         return response
     }
