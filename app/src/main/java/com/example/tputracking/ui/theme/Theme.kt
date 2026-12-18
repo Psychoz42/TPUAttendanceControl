@@ -10,21 +10,47 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val DarkColors = darkColorScheme(
-    primary = GreenPrimary,
+    primary = GreenBright,
+    onPrimary = Color(0xFF06260E),
+    primaryContainer = GreenContainerDark,
+    onPrimaryContainer = GreenBright,
     background = DarkBackground,
-    surface = DarkSurface
+    onBackground = DarkTextPrimary,
+    surface = DarkSurface,
+    onSurface = DarkTextPrimary,
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkTextSecondary,
+    outline = BorderDark,
+    outlineVariant = BorderDark,
+    error = Color(0xFFFF7A70),
+    onError = Color(0xFF3E0A07),
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = Color(0xFFFFDAD6)
 )
 
 private val LightColors = lightColorScheme(
     primary = GreenPrimary,
+    onPrimary = Color.White,
+    primaryContainer = GreenContainerLight,
+    onPrimaryContainer = GreenDark,
     background = BackgroundLight,
-    surface = SurfaceLight
+    onBackground = TextPrimary,
+    surface = SurfaceLight,
+    onSurface = TextPrimary,
+    surfaceVariant = SurfaceVariantLight,
+    onSurfaceVariant = TextSecondary,
+    outline = BorderLight,
+    outlineVariant = BorderLight,
+    error = ErrorColor,
+    onError = Color.White,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = Color(0xFF8C1D18)
 )
 
 @Composable
@@ -46,9 +72,11 @@ fun AttendanceTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.background.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
         }
     }
 

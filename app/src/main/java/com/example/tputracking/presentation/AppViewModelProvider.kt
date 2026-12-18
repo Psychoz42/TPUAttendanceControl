@@ -48,7 +48,6 @@ object AppViewModelProvider {
         // Initializer for QRScannerViewModel
         initializer {
             QRScannerViewModel(
-                tpuTrackingApplication(),
                 tpuTrackingApplication().container.attendanceRepository
             )
         }

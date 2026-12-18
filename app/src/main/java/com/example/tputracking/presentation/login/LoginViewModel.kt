@@ -108,4 +108,10 @@ class LoginViewModel(
             }
         }
     }
+
+    override fun onCleared() {
+        // Очищаем пароль из состояния ViewModel при закрытии экрана входа
+        _uiState.value = _uiState.value.copy(password = "")
+        super.onCleared()
+    }
 }

@@ -19,11 +19,8 @@ class HomeViewModel(
     private val attendanceRepository: AttendanceRepository
 ) : ViewModel() {
 
-    private val _uiState =
-        MutableStateFlow(HomeUiState())
-
-    val uiState: StateFlow<HomeUiState> =
-        _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(HomeUiState())
+    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     val attendancePaging: Flow<PagingData<Attendance>> =
         attendanceRepository
@@ -32,6 +29,7 @@ class HomeViewModel(
 
     init {
         observeUser()
+        observeAttendanceCount()
     }
 
     /** Явный выход: экран входа откроет AppNavGraph, когда сбросится токен. */
@@ -44,9 +42,15 @@ class HomeViewModel(
     private fun observeUser() {
         viewModelScope.launch {
             authRepository.getUser().collectLatest { user ->
-                _uiState.value = _uiState.value.copy(
-                    user = user
-                )
+                _uiState.value = _uiState.value.copy(user = user)
+            }
+        }
+    }
+
+    private fun observeAttendanceCount() {
+        viewModelScope.launch {
+            attendanceRepository.observeAttendanceCount().collectLatest { count ->
+                _uiState.value = _uiState.value.copy(visitedCount = count)
             }
         }
     }

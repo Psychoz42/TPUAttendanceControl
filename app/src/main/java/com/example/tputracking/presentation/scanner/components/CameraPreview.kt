@@ -2,18 +2,22 @@ package com.example.tputracking.presentation.scanner.components
 
 import android.annotation.SuppressLint
 import android.util.Size
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview as CameraPreview
+import androidx.camera.core.Preview as CameraPreviewUseCase
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,15 +32,19 @@ import com.google.mlkit.vision.barcode.common.Barcode
 @Composable
 fun CameraPreview(
     modifier: Modifier = Modifier,
+    isTorchEnabled: Boolean = false,
+    onFlashAvailabilityChanged: (Boolean) -> Unit = {},
     onQrDetected: (String) -> Unit,
     onCameraError: () -> Unit = {}
 ) {
-
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val currentOnQrDetected by rememberUpdatedState(onQrDetected)
     val currentOnCameraError by rememberUpdatedState(onCameraError)
+    val currentOnFlashAvailabilityChanged by rememberUpdatedState(onFlashAvailabilityChanged)
+
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
 
     // Только QR: посторонний штрихкод в кадре не должен мешать считать нужный код
     val barcodeScanner = remember {
@@ -65,8 +73,18 @@ fun CameraPreview(
             .build()
     }
 
+    LaunchedEffect(boundCamera, isTorchEnabled) {
+        val camera = boundCamera ?: return@LaunchedEffect
+        if (camera.cameraInfo.hasFlashUnit()) {
+            camera.cameraControl.enableTorch(isTorchEnabled)
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            boundCamera?.takeIf { it.cameraInfo.hasFlashUnit() }
+                ?.cameraControl
+                ?.enableTorch(false)
             imageAnalysis.clearAnalyzer()
             barcodeScanner.close()
         }
@@ -74,58 +92,38 @@ fun CameraPreview(
 
     AndroidView(
         modifier = modifier,
-
         factory = {
-
             val previewView = PreviewView(context)
-
-            val cameraProviderFuture =
-                ProcessCameraProvider.getInstance(context)
+            val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
 
             cameraProviderFuture.addListener({
-
                 try {
-
-                    val cameraProvider =
-                        cameraProviderFuture.get()
-
-                    val preview =
-                        CameraPreview.Builder()
-                            .build()
-                            .also {
-                                it.setSurfaceProvider(
-                                    previewView.surfaceProvider
-                                )
-                            }
+                    val cameraProvider = cameraProviderFuture.get()
+                    val preview = CameraPreviewUseCase.Builder()
+                        .build()
+                        .also { it.setSurfaceProvider(previewView.surfaceProvider) }
 
                     imageAnalysis.setAnalyzer(
-                        ContextCompat.getMainExecutor(
-                            context
-                        ),
-
+                        ContextCompat.getMainExecutor(context),
                         QrCodeAnalyzer(
                             scanner = barcodeScanner,
                             onQrDetected = { currentOnQrDetected(it) }
                         )
                     )
 
-                    val cameraSelector =
-                        CameraSelector.DEFAULT_BACK_CAMERA
-
                     cameraProvider.unbindAll()
 
-                    cameraProvider.bindToLifecycle(
+                    val camera = cameraProvider.bindToLifecycle(
                         lifecycleOwner,
-                        cameraSelector,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,
                         imageAnalysis
                     )
-
+                    boundCamera = camera
+                    currentOnFlashAvailabilityChanged(camera.cameraInfo.hasFlashUnit())
                 } catch (_: Exception) {
-
                     currentOnCameraError()
                 }
-
             }, ContextCompat.getMainExecutor(context))
 
             previewView

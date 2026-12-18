@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">TPUTracking</string>
+    <string name="app_title">Attendance Control</string>
+    <string name="app_subtitle">Tomsk Polytechnic University</string>
+
+    <!-- Login -->
+    <string name="login_email_label">CORPORATE EMAIL</string>
+    <string name="login_email_placeholder">name@tpu.ru</string>
+    <string name="login_password_label">PASSWORD</string>
+    <string name="login_password_placeholder">••••••••</string>
+    <string name="login_button">Sign In</string>
+    <string name="login_show_password">Show password</string>
+    <string name="login_hide_password">Hide password</string>
+    <string name="login_logo_cd">TPU Logo</string>
+
+    <!-- Home -->
+    <string name="home_ready_title">Ready for class?</string>
+    <string name="home_ready_subtitle">Point your camera at the dynamic QR code on the classroom screen to check in</string>
+    <string name="home_scan_button">Scan QR Code</string>
+    <string name="home_recent_lessons">Recent classes</string>
+    <string name="home_archive">Archive</string>
+    <string name="home_empty_title">No attendance records yet</string>
+    <string name="home_empty_subtitle">Scan a QR code at your next class and it will appear here</string>
+    <string name="home_stats_visited">Classes attended</string>
+    <string name="home_logout_cd">Sign out</string>
+    <string name="home_logout_title">Sign out?</string>
+    <string name="home_logout_message">Your profile, session token, and local attendance history on this device will be cleared.</string>
+    <string name="home_logout_confirm">Sign out</string>
+    <string name="home_logout_cancel">Cancel</string>
+
+    <!-- Status badges -->
+    <string name="status_visited">ATTENDED</string>
+    <string name="status_missed">MISSED</string>
+
+    <!-- History -->
+    <string name="history_title">Attendance Archive</string>
+    <string name="history_back_cd">Back</string>
+    <string name="history_search_placeholder">Search by subject</string>
+    <string name="history_clear_search_cd">Clear search</string>
+    <string name="history_filter_all">All</string>
+    <string name="history_total_count">Total records: %1$d</string>
+    <string name="history_empty_title">Archive is empty</string>
+    <string name="history_empty_subtitle">Attended classes will appear here after scanning a QR code</string>
+    <string name="history_not_found_title">No matching records</string>
+    <string name="history_not_found_subtitle">Try changing your search query or clearing the subject filter</string>
+
+    <!-- Scanner -->
+    <string name="scanner_title">QR Scanner</string>
+    <string name="scanner_hint">Align the QR code inside the frame</string>
+    <string name="scanner_cancel">Cancel scanning</string>
+    <string name="scanner_close_cd">Close scanner</string>
+    <string name="scanner_torch_on_cd">Turn on flashlight</string>
+    <string name="scanner_torch_off_cd">Turn off flashlight</string>
+    <string name="scanner_camera_error">Could not start the camera. Close and reopen the scanner to try again.</string>
+    <string name="scanner_camera_error_retry">Close</string>
+    <string name="scanner_permission_permanently_denied">Camera access is disabled in system settings. Enable camera permission for TPUTracking to scan QR codes.</string>
+    <string name="scanner_permission_rationale">Camera access is required to scan classroom QR codes.</string>
+    <string name="scanner_open_settings">Open Settings</string>
+    <string name="scanner_grant_permission">Allow Camera</string>
+    <string name="scanner_success_title">Attendance Recorded</string>
+    <string name="scanner_success_message">Class "%1$s" (%2$s) has been saved to your history.</string>
+    <string name="scanner_error_title">Check-in Failed</string>
+    <string name="scanner_error_unknown">An unknown error occurred</string>
+    <string name="scanner_dialog_ok">Done</string>
+    <string name="scanner_dialog_retry">Try Again</string>
+</resources>

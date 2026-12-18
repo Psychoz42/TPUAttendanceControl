@@ -131,7 +131,12 @@ class AttendanceRepositoryImpl(
     }
 
     override fun getAttendancePaging():
+            Flow<PagingData<Attendance>> = getAttendancePaging("")
+
+    override fun getAttendancePaging(query: String):
             Flow<PagingData<Attendance>> {
+
+        val trimmed = query.trim()
 
         return Pager(
 
@@ -141,7 +146,11 @@ class AttendanceRepositoryImpl(
             ),
 
             pagingSourceFactory = {
-                dao.getAttendancePaging()
+                if (trimmed.isEmpty()) {
+                    dao.getAttendancePaging()
+                } else {
+                    dao.getAttendancePagingFiltered(trimmed)
+                }
             }
 
         ).flow.map { pagingData ->
@@ -152,4 +161,8 @@ class AttendanceRepositoryImpl(
             }
         }
     }
+
+    override fun observeAttendanceCount(): Flow<Int> = dao.observeCount()
+
+    override fun observeSubjects(): Flow<List<String>> = dao.observeSubjects()
 }

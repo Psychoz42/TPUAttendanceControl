@@ -1,7 +1,6 @@
 package com.example.tputracking.presentation.scanner
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.tputracking.domain.model.ScanErrorReason
 import com.example.tputracking.domain.model.ScanException
@@ -12,9 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class QRScannerViewModel(
-    application: Application,
     private val repository: AttendanceRepository
-) : AndroidViewModel(application) {
+) : ViewModel() {
 
     private val _uiState =
         MutableStateFlow(QRScannerUiState())

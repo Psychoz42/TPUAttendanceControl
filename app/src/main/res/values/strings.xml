@@ -1,3 +1,66 @@
 <resources>
     <string name="app_name">TPUTracking</string>
+    <string name="app_title">Контроль посещаемости</string>
+    <string name="app_subtitle">Томский политехнический университет</string>
+
+    <!-- Login -->
+    <string name="login_email_label">ЭЛЕКТРОННАЯ ПОЧТА</string>
+    <string name="login_email_placeholder">name@tpu.ru</string>
+    <string name="login_password_label">ПАРОЛЬ</string>
+    <string name="login_password_placeholder">••••••••</string>
+    <string name="login_button">Войти</string>
+    <string name="login_show_password">Показать пароль</string>
+    <string name="login_hide_password">Скрыть пароль</string>
+    <string name="login_logo_cd">Логотип ТПУ</string>
+
+    <!-- Home -->
+    <string name="home_ready_title">Готовы к занятию?</string>
+    <string name="home_ready_subtitle">Наведите камеру на динамический QR-код на экране аудитории, чтобы отметить присутствие</string>
+    <string name="home_scan_button">Сканировать QR-код</string>
+    <string name="home_recent_lessons">Последние занятия</string>
+    <string name="home_archive">Архив</string>
+    <string name="home_empty_title">Пока нет отмеченных занятий</string>
+    <string name="home_empty_subtitle">Отсканируйте QR-код на первой паре — запись сразу появится здесь</string>
+    <string name="home_stats_visited">Посещено занятий</string>
+    <string name="home_logout_cd">Выйти из аккаунта</string>
+    <string name="home_logout_title">Выйти из аккаунта?</string>
+    <string name="home_logout_message">Профиль, токен и история посещений на этом устройстве будут удалены.</string>
+    <string name="home_logout_confirm">Выйти</string>
+    <string name="home_logout_cancel">Отмена</string>
+
+    <!-- Status badges -->
+    <string name="status_visited">ПОСЕЩЕНО</string>
+    <string name="status_missed">ПРОПУЩЕНО</string>
+
+    <!-- History -->
+    <string name="history_title">Архив посещений</string>
+    <string name="history_back_cd">Назад</string>
+    <string name="history_search_placeholder">Поиск по дисциплине</string>
+    <string name="history_clear_search_cd">Очистить поиск</string>
+    <string name="history_filter_all">Все</string>
+    <string name="history_total_count">Всего записей: %1$d</string>
+    <string name="history_empty_title">Архив пуст</string>
+    <string name="history_empty_subtitle">После сканирования QR-кода занятия появятся в этом списке</string>
+    <string name="history_not_found_title">Ничего не найдено</string>
+    <string name="history_not_found_subtitle">Попробуйте изменить запрос или сбросить фильтр по дисциплине</string>
+
+    <!-- Scanner -->
+    <string name="scanner_title">Сканирование QR</string>
+    <string name="scanner_hint">Поместите QR-код в центр рамки</string>
+    <string name="scanner_cancel">Отменить сканирование</string>
+    <string name="scanner_close_cd">Закрыть сканер</string>
+    <string name="scanner_torch_on_cd">Включить фонарик</string>
+    <string name="scanner_torch_off_cd">Выключить фонарик</string>
+    <string name="scanner_camera_error">Не удалось запустить камеру. Попробуйте закрыть и открыть сканер снова.</string>
+    <string name="scanner_camera_error_retry">Закрыть</string>
+    <string name="scanner_permission_permanently_denied">Доступ к камере запрещён в настройках устройства. Разрешите камеру для TPUTracking, чтобы сканировать QR-коды.</string>
+    <string name="scanner_permission_rationale">Для отметки на занятии нужен доступ к камере.</string>
+    <string name="scanner_open_settings">Открыть настройки</string>
+    <string name="scanner_grant_permission">Разрешить камеру</string>
+    <string name="scanner_success_title">Присутствие отмечено</string>
+    <string name="scanner_success_message">Занятие «%1$s» (%2$s) добавлено в вашу историю.</string>
+    <string name="scanner_error_title">Не удалось отметить</string>
+    <string name="scanner_error_unknown">Произошла неизвестная ошибка</string>
+    <string name="scanner_dialog_ok">Отлично</string>
+    <string name="scanner_dialog_retry">Попробовать снова</string>
 </resources>
