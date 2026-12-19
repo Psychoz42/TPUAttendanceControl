@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -47,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +62,7 @@ import com.example.tputracking.domain.model.Attendance
 import com.example.tputracking.presentation.home.components.AttendanceCard
 import com.example.tputracking.presentation.home.components.LessonCard
 import com.example.tputracking.presentation.home.model.LessonUi
+import com.example.tputracking.presentation.login.BrowserAuthLauncher
 
 @Composable
 fun HomeScreen(
@@ -120,6 +123,8 @@ private fun HomeContent(
     onSeeAllClick: () -> Unit = {},
     onLogoutClick: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -179,9 +184,13 @@ private fun HomeContent(
         ) {
             uiState.user?.let { user ->
                 item {
+                    val subtitle = user.group?.takeIf { it.isNotBlank() }?.let {
+                        "${user.username} • $it"
+                    } ?: user.username
+
                     StudentProfileBanner(
                         fullName = user.fullName,
-                        group = user.group,
+                        subtitle = subtitle,
                         visitedCount = uiState.visitedCount
                     )
                 }
@@ -198,11 +207,18 @@ private fun HomeContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.home_recent_lessons),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.home_recent_lessons),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = stringResource(R.string.home_journal_caption),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -258,6 +274,37 @@ private fun HomeContent(
                     }
                 }
             }
+
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TextButton(
+                        onClick = {
+                            BrowserAuthLauncher.openHttpsUrl(
+                                context,
+                                BrowserAuthLauncher.PRIVACY_POLICY_URL
+                            )
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Policy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.login_privacy_policy),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -265,7 +312,7 @@ private fun HomeContent(
 @Composable
 private fun StudentProfileBanner(
     fullName: String,
-    group: String,
+    subtitle: String,
     visitedCount: Int
 ) {
     Card(
@@ -310,9 +357,11 @@ private fun StudentProfileBanner(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = group,
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

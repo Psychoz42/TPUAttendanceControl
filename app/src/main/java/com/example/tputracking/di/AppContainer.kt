@@ -19,12 +19,18 @@ class AppDataContainer(private val context: Context) : AppContainer {
         NetworkModule.provideUserPreferences(context)
     }
 
+    private var authRepositoryImplRef: AuthRepositoryImpl? = null
+
     private val okHttpClient by lazy {
-        NetworkModule.provideOkHttp(userPreferences)
+        NetworkModule.provideOkHttp(
+            sessionStorage = userPreferences,
+            baseUrl = NetworkModule.BASE_URL,
+            onSessionInvalidated = { authRepositoryImplRef?.notifySessionInvalidated() }
+        )
     }
 
     private val retrofit by lazy {
-        NetworkModule.provideRetrofit(okHttpClient)
+        NetworkModule.provideRetrofit(okHttpClient, NetworkModule.BASE_URL)
     }
 
     private val authApiService by lazy {
@@ -40,10 +46,19 @@ class AppDataContainer(private val context: Context) : AppContainer {
     }
 
     override val authRepository: AuthRepository by lazy {
-        AuthRepositoryImpl(authApiService, userPreferences, database.attendanceDao())
+        AuthRepositoryImpl(
+            api = authApiService,
+            sessionStorage = userPreferences,
+            attendanceDao = database.attendanceDao(),
+            configuredBaseUrl = NetworkModule.BASE_URL
+        ).also { authRepositoryImplRef = it }
     }
 
     override val attendanceRepository: AttendanceRepository by lazy {
-        AttendanceRepositoryImpl(attendanceApiService, database.attendanceDao())
+        AttendanceRepositoryImpl(
+            api = attendanceApiService,
+            dao = database.attendanceDao(),
+            sessionStorage = userPreferences
+        )
     }
 }

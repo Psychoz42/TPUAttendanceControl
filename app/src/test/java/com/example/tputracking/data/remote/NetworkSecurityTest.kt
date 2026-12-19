@@ -1,9 +1,11 @@
 package com.example.tputracking.data.remote
 
 import com.example.tputracking.di.NetworkModule
+import com.example.tputracking.domain.model.AuthMode
 import com.example.tputracking.domain.model.User
 import com.example.tputracking.testutil.FakeSessionStorage
 import okhttp3.ConnectionSpec
+import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -19,10 +21,7 @@ import org.junit.Test
 import java.io.IOException
 
 /**
- * Проверка сетевой безопасности OkHttp-клиента и отсутствия утечки секретов в логах:
- * - в release-сборке разрешён только ConnectionSpec.MODERN_TLS (HTTP и старые TLS отклоняются);
- * - в release-сборке HttpLoggingInterceptor не подключается;
- * - в debug-сборке в логи не попадают пароль из тела запроса, JWT из ответа и заголовок Authorization.
+ * Проверка сетевой безопасности OkHttp-клиента, URL-нормализации и отсутствия утечки секретов в логах.
  */
 class NetworkSecurityTest {
 
@@ -40,22 +39,20 @@ class NetworkSecurityTest {
     }
 
     @Test
-    fun releaseClient_enforcesModernTlsOnlyAndDisablesLogging() {
+    fun releaseClient_enforcesModernTlsNoRedirectsNoCookiesAndDisablesLogging() {
         val storage = FakeSessionStorage()
-        val client = NetworkModule.provideOkHttp(storage, isDebug = false)
+        val client = NetworkModule.provideOkHttp(storage, baseUrl = server.url("/").toString(), isDebug = false)
 
         assertEquals(listOf(ConnectionSpec.MODERN_TLS), client.connectionSpecs)
-        assertTrue(
-            "В release-сборке не должно быть HttpLoggingInterceptor",
-            client.interceptors.none { it is HttpLoggingInterceptor }
-        )
+        assertFalse(client.followRedirects)
+        assertFalse(client.followSslRedirects)
+        assertEquals(CookieJar.NO_COOKIES, client.cookieJar)
+        assertTrue(client.interceptors.none { it is HttpLoggingInterceptor })
 
-        // Попытка выполнить незашифрованный HTTP-запрос через release-клиент должна падать
         server.enqueue(MockResponse().setResponseCode(200))
-        val request = Request.Builder().url(server.url("/api/v1/auth/login")).build()
         var failed = false
         try {
-            client.newCall(request).execute().close()
+            client.newCall(Request.Builder().url(server.url("/api/v1/auth/mobile/exchange")).build()).execute().close()
         } catch (_: IOException) {
             failed = true
         }
@@ -63,34 +60,32 @@ class NetworkSecurityTest {
     }
 
     @Test
-    fun debugClient_neverLogsPasswordOrJwtOrAuthorizationHeader() {
+    fun debugClient_neverLogsPasswordJwtCookiesOrQuerySecrets() {
         val secretPassword = "SuperSecretPassword_987654"
-        val secretJwt = "eyJhbGciOiJIUzI1NiJ9.super_secret_payload.signature"
+        val secretToken = "opaque_attendance_session_token_999"
+        val secretCode = "ONE_TIME_SECRET_CODE_777"
         val logs = mutableListOf<String>()
 
         val storage = FakeSessionStorage(
-            initialUser = User("s1", "Студент", "s1@tpu.ru", "8К31", User.ROLE_STUDENT),
-            initialToken = secretJwt
+            initialUser = User("acc-1", "s1", "Студент", canScan = true),
+            initialToken = secretToken,
+            mode = AuthMode.SSO
         )
         val client = NetworkModule.provideOkHttp(
             sessionStorage = storage,
+            baseUrl = server.url("/").toString(),
             isDebug = true,
             logger = { message -> logs.add(message) }
         )
 
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setHeader("Set-Cookie", "session=secret_cookie_value")
-                .setBody("""{"success":true,"token":"$secretJwt"}""")
-        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"token":"$secretToken"}"""))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true}"""))
 
-        val loginReq = Request.Builder()
-            .url(server.url("/api/v1/auth/login"))
+        val exchangeReq = Request.Builder()
+            .url(server.url("/api/v1/auth/mobile/exchange?code=$secretCode&state=secret_state"))
             .post("""{"email":"s1@tpu.ru","password":"$secretPassword"}""".toRequestBody("application/json".toMediaType()))
             .build()
-        client.newCall(loginReq).execute().close()
+        client.newCall(exchangeReq).execute().close()
 
         val scanReq = Request.Builder()
             .url(server.url("/api/v1/attendance/scan"))
@@ -100,15 +95,25 @@ class NetworkSecurityTest {
         client.newCall(scanReq).execute().close()
 
         val joined = logs.joinToString("\n")
-        assertTrue("В debug-логах должны присутствовать базовые строки запросов", logs.isNotEmpty())
-        assertFalse("Пароль не должен попадать в логи", joined.contains(secretPassword))
-        assertFalse("JWT-токен не должен попадать в логи", joined.contains(secretJwt))
-        assertFalse("Cookie не должны попадать в логи", joined.contains("secret_cookie_value"))
+        assertTrue(logs.isNotEmpty())
+        assertFalse(joined.contains(secretPassword))
+        assertFalse(joined.contains(secretToken))
+        assertFalse(joined.contains(secretCode))
+        assertFalse(joined.contains("secret_state"))
+        assertFalse(joined.contains("secret_cookie_value"))
+    }
+
+    @Test
+    fun normalizeBaseUrl_ensuresTrailingSlashAndNoDoubleApiPrefix() {
+        assertEquals("https://attendance.red.tpu.ru/", NetworkModule.normalizeBaseUrl("https://attendance.red.tpu.ru"))
+        assertEquals("https://attendance.red.tpu.ru/", NetworkModule.normalizeBaseUrl("https://attendance.red.tpu.ru/"))
+        assertEquals("https://attendance.red.tpu.ru/", NetworkModule.normalizeBaseUrl("https://attendance.red.tpu.ru/api/v1"))
+        assertEquals("https://attendance.red.tpu.ru/", NetworkModule.normalizeBaseUrl("https://attendance.red.tpu.ru/api/v1/"))
     }
 
     @Test
     fun okHttpTimeouts_matchHardenedLimits() {
-        val client = NetworkModule.provideOkHttp(FakeSessionStorage(), isDebug = false)
+        val client = NetworkModule.provideOkHttp(FakeSessionStorage(), baseUrl = server.url("/").toString(), isDebug = false)
         assertEquals(15_000, client.connectTimeoutMillis)
         assertEquals(20_000, client.readTimeoutMillis)
         assertEquals(20_000, client.writeTimeoutMillis)

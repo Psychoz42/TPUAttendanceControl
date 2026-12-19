@@ -2,19 +2,23 @@ package com.example.tputracking.data.repository
 
 import com.example.tputracking.data.local.entity.AttendanceEntity
 import com.example.tputracking.data.remote.ApiErrorMessages
+import com.example.tputracking.data.remote.AuthInterceptor
 import com.example.tputracking.data.remote.api.AuthApiService
+import com.example.tputracking.domain.model.AuthMode
 import com.example.tputracking.domain.model.AuthResult
+import com.example.tputracking.domain.model.SessionCredential
+import com.example.tputracking.domain.model.SessionState
 import com.example.tputracking.domain.model.User
 import com.example.tputracking.testutil.FakeSessionStorage
 import com.example.tputracking.testutil.InMemoryAttendanceDao
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import okio.ByteString.Companion.encodeUtf8
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -23,8 +27,8 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 /**
- * Проверка сценариев авторизации, ролей, обработки сетевых/серверных ошибок,
- * истечения JWT-сессии, изоляции истории между пользователями и очистки при выходе.
+ * Проверка нового браузерного SSO-входа (разделы 3 и A2 ТЗ), прав canScan,
+ * устойчивости к временным сбоям (503/offline), серверного logout и изоляции по accountId.
  */
 class AuthRepositoryImplTest {
 
@@ -32,19 +36,33 @@ class AuthRepositoryImplTest {
     private lateinit var storage: FakeSessionStorage
     private lateinit var dao: InMemoryAttendanceDao
     private lateinit var repository: AuthRepositoryImpl
+    private var fakeNow = 1_797_600_000_000L // ~Dec 2026
+
+    private val httpsOrigin = "https://attendance.red.tpu.ru/"
 
     @Before
     fun setUp() {
         server = MockWebServer()
         server.start()
+        storage = FakeSessionStorage()
+        dao = InMemoryAttendanceDao()
+        val okHttp = OkHttpClient.Builder()
+            .followRedirects(false)
+            .addInterceptor(AuthInterceptor(storage, server.url("/").toString()))
+            .build()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
+            .client(okHttp)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(AuthApiService::class.java)
-        storage = FakeSessionStorage()
-        dao = InMemoryAttendanceDao()
-        repository = AuthRepositoryImpl(api, storage, dao)
+        repository = AuthRepositoryImpl(
+            api = api,
+            sessionStorage = storage,
+            attendanceDao = dao,
+            configuredBaseUrl = httpsOrigin,
+            nowMillis = { fakeNow }
+        )
     }
 
     @After
@@ -52,165 +70,210 @@ class AuthRepositoryImplTest {
         server.shutdown()
     }
 
-    private fun jwtWithExp(expSeconds: Long): String {
-        val header = """{"alg":"HS256"}""".encodeUtf8().base64Url().trimEnd('=')
-        val payload = """{"sub":"student1","exp":$expSeconds}""".encodeUtf8().base64Url().trimEnd('=')
-        return "$header.$payload.sig"
-    }
+    private fun exchangeSuccessJson(
+        token: String = "opaque-attendance-token",
+        expiresAt: String = "2027-01-01T00:00:00Z"
+    ) = """{"token":"$token","expiresAt":"$expiresAt"}"""
 
-    private fun studentLoginJson(
-        username: String = "student1",
-        email: String = "student1@tpu.ru",
-        role: String = "student",
-        token: String = jwtWithExp(System.currentTimeMillis() / 1000 + 3600)
-    ): String = """
+    private fun profileJson(
+        accountId: String = "acc-student-1",
+        username: String = "test-login",
+        fullName: String = "Тестовый Студент",
+        canScan: Boolean = true,
+        canTeach: Boolean = false
+    ) = """
         {
-          "success": true,
+          "accountId": "$accountId",
           "username": "$username",
-          "fullName": "Иванов Иван",
-          "email": "$email",
-          "group": "8К31",
-          "role": "$role",
-          "token": "$token"
+          "fullName": "$fullName",
+          "canTeach": $canTeach,
+          "canScan": $canScan,
+          "canModerateTeacherRequests": false
         }
     """.trimIndent()
 
     @Test
-    fun validStudentLogin_savesSessionAndActivatesSession() = runTest {
-        server.enqueue(MockResponse().setResponseCode(200).setBody(studentLoginJson()))
+    fun ssoHappyPath_exchangesCodeFetchesProfileWithoutOptionalFieldsAndAuthorizes() = runTest {
+        val startUrl = repository.startBrowserAuth().getOrThrow()
+        assertTrue(startUrl.startsWith("https://attendance.red.tpu.ru/api/v1/auth/mobile/start?platform=android&"))
+        assertEquals(SessionState.BrowserAuthInProgress, repository.sessionState.value)
 
-        val result = repository.login("student1@tpu.ru", "pass123")
+        val pending = storage.currentPending!!
+        server.enqueue(MockResponse().setResponseCode(200).setBody(exchangeSuccessJson()))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson(canScan = true)))
 
-        assertEquals(AuthResult.Success, result)
-        assertEquals("student1", storage.currentUser?.username)
-        assertTrue(repository.isLoggedIn())
-        assertTrue(repository.sessionActive().first())
-        assertNull(repository.getExpiredSessionEmail())
-    }
-
-    @Test
-    fun teacherRole_isRejectedBeforeSavingSession() = runTest {
-        server.enqueue(MockResponse().setResponseCode(200).setBody(studentLoginJson(role = "teacher")))
-
-        val result = repository.login("teacher@tpu.ru", "pass123") as AuthResult.Error
-
-        assertTrue(result.message.contains("для студентов"))
-        assertNull(storage.currentUser)
-        assertNull(storage.currentToken)
-    }
-
-    @Test
-    fun loginErrorWithHttp200_returnsLocalizedErrorAndDoesNotSaveSession() = runTest {
-        server.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody("""{"success":false,"code":"LOGIN_ERROR","message":"invalid credentials"}""")
+        repository.handleAuthCallback(
+            "https://attendance.red.tpu.ru/mobile/auth/android/callback?code=ONE_TIME_CODE&state=${pending.state}"
         )
 
-        val result = repository.login("student1@tpu.ru", "wrong") as AuthResult.Error
+        val state = repository.sessionState.value as SessionState.Authorized
+        assertEquals("acc-student-1", state.user.accountId)
+        assertEquals("test-login", state.user.username)
+        assertNull("email и group необязательны в новом профиле", state.user.email)
+        assertNull(state.user.group)
+        assertTrue(state.user.canScan)
+        assertNull("Одноразовая попытка должна быть очищена", storage.currentPending)
 
-        assertEquals("Неправильная почта или пароль", result.message)
-        assertNull(storage.currentToken)
+        val exchangeReq = server.takeRequest()
+        assertEquals("/api/v1/auth/mobile/exchange", exchangeReq.path)
+        assertTrue(exchangeReq.body.readUtf8().contains(pending.codeVerifier))
+        val meReq = server.takeRequest()
+        assertEquals("/api/v1/auth/mobile/me", meReq.path)
+        assertEquals("Bearer opaque-attendance-token", meReq.getHeader("Authorization"))
     }
 
     @Test
-    fun http429WithRetryAfter_showsCooldownMessage() = runTest {
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(429)
-                .setHeader("Retry-After", "45")
-                .setBody("""{"success":false,"code":"TOO_MANY_REQUESTS"}""")
+    fun ssoProfileWithCanScanFalse_opensAccessDeniedScreenInsteadOfAuthorized() = runTest {
+        repository.startBrowserAuth()
+        val pending = storage.currentPending!!
+        server.enqueue(MockResponse().setResponseCode(200).setBody(exchangeSuccessJson()))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson(canScan = false, canTeach = true)))
+
+        repository.handleAuthCallback(
+            "https://attendance.red.tpu.ru/mobile/auth/android/callback?code=CODE&state=${pending.state}"
         )
 
-        val result = repository.login("student1@tpu.ru", "pass") as AuthResult.Error
-
-        assertEquals("Слишком много попыток входа. Подождите 45 с", result.message)
+        val state = repository.sessionState.value as SessionState.AccessDenied
+        assertFalse(state.user.canScan)
+        assertTrue(state.user.canTeach)
     }
 
     @Test
-    fun incompleteUserDataOrBlankToken_isRejected() = runTest {
-        server.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody("""{"success":true,"username":"s1","email":"s1@tpu.ru","role":"student","token":""}""")
-        )
-
-        val result = repository.login("s1@tpu.ru", "pass") as AuthResult.Error
-
-        assertEquals("Данные пользователя неполные", result.message)
-        assertNull(storage.currentUser)
-    }
-
-    @Test
-    fun htmlProxy502OrMalformedJson_returnsSafeServerUnavailableMessage() = runTest {
-        server.enqueue(MockResponse().setResponseCode(502).setBody("<html>Bad Gateway</html>"))
-        val proxy502 = repository.login("s1@tpu.ru", "pass") as AuthResult.Error
-        assertEquals("Сервер временно недоступен. Попробуйте позже", proxy502.message)
-
-        server.enqueue(MockResponse().setResponseCode(200).setBody("<html>Not JSON</html>"))
-        val malformed = repository.login("s1@tpu.ru", "pass") as AuthResult.Error
-        assertEquals("Сервер временно недоступен. Попробуйте позже", malformed.message)
-    }
-
-    @Test
-    fun networkFailure_returnsNoConnectionWithoutTechnicalDetails() = runTest {
-        server.shutdown()
-
-        val result = repository.login("s1@tpu.ru", "pass") as AuthResult.Error
-
-        assertEquals(ApiErrorMessages.NO_CONNECTION, result.message)
-        assertFalse(result.message.contains("localhost", ignoreCase = true))
-        assertFalse(result.message.contains("Exception", ignoreCase = true))
-    }
-
-    @Test
-    fun logout_clearsProfileTokenAndLocalAttendanceHistory() = runTest {
+    fun foreignOrMismatchedCallback_doesNotAlterAlreadyAuthorizedSession() = runTest {
+        val activeUser = User("acc-1", "student1", "Студент 1", canScan = true)
         storage.saveSession(
-            User("student1", "Иванов Иван", "student1@tpu.ru", "8К31", User.ROLE_STUDENT),
-            jwtWithExp(System.currentTimeMillis() / 1000 + 3600)
+            activeUser,
+            SessionCredential("s1", AuthMode.SSO, "tok-1", fakeNow + 60_000L)
         )
-        dao.insertAll(listOf(AttendanceEntity(1L, "Физика", "", "06.11.2026, 10:00", true)))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson("acc-1", "student1", "Студент 1", true)))
+        repository.initializeSession()
+        assertTrue(repository.sessionState.value is SessionState.Authorized)
+
+        // Чужой домен и несуществующий state не должны менять открытую сессию
+        repository.handleAuthCallback("https://evil.example.com/mobile/auth/android/callback?code=x&state=y")
+        repository.handleAuthCallback("https://attendance.red.tpu.ru/mobile/auth/android/callback?code=x&state=wrong")
+
+        assertTrue(repository.sessionState.value is SessionState.Authorized)
+        assertEquals("tok-1", storage.currentToken)
+    }
+
+    @Test
+    fun exchangeInvalidGrant400_returnsToUnauthenticatedWithLocalizedError() = runTest {
+        repository.startBrowserAuth()
+        val pending = storage.currentPending!!
+        server.enqueue(
+            MockResponse().setResponseCode(400)
+                .setBody("""{"success":false,"code":"INVALID_GRANT","message":"expired"}""")
+        )
+
+        repository.handleAuthCallback(
+            "https://attendance.red.tpu.ru/mobile/auth/android/callback?code=USED&state=${pending.state}"
+        )
+
+        val state = repository.sessionState.value as SessionState.Unauthenticated
+        assertTrue(state.errorMessage!!.contains("истёк"))
+        assertNull(storage.currentToken)
+    }
+
+    @Test
+    fun refreshProfile503OrOffline_showsTemporaryErrorWithoutClearingHistoryOrToken() = runTest {
+        val user = User("acc-1", "student1", "Студент 1", canScan = true)
+        storage.saveSession(user, SessionCredential("s1", AuthMode.SSO, "tok-1", fakeNow + 60_000L))
+        dao.insertIgnore(AttendanceEntity(accountId = "acc-1", subject = "Физика", dateTime = "19.12.2026, 10:00"))
+
+        server.enqueue(MockResponse().setResponseCode(503))
+        repository.initializeSession()
+
+        assertTrue(repository.sessionState.value is SessionState.TemporaryError)
+        assertEquals("Токен не должен сбрасываться при 503", "tok-1", storage.currentToken)
+        assertEquals("Локальная история не должна удаляться при 503", 1, dao.items.size)
+    }
+
+    @Test
+    fun refreshProfile401_clearsTokenAndPreservesHistoryForSameAccountReLogin() = runTest {
+        val user = User("acc-1", "student1", "Студент 1", canScan = true)
+        storage.saveSession(user, SessionCredential("s1", AuthMode.SSO, "tok-1", fakeNow + 60_000L))
+        dao.insertIgnore(AttendanceEntity(accountId = "acc-1", subject = "Физика", dateTime = "19.12.2026, 10:00"))
+
+        server.enqueue(MockResponse().setResponseCode(401))
+        repository.initializeSession()
+
+        val state = repository.sessionState.value as SessionState.Unauthenticated
+        assertTrue(state.expiredNotice)
+        assertNull(storage.currentToken)
+        assertEquals(1, dao.items.size)
+    }
+
+    @Test
+    fun ssoLogout_callsServerLogoutAndClearsSessionAndRoomHistory() = runTest {
+        val user = User("acc-1", "student1", "Студент 1", canScan = true)
+        storage.saveSession(user, SessionCredential("s1", AuthMode.SSO, "tok-1", fakeNow + 60_000L))
+        dao.insertIgnore(AttendanceEntity(accountId = "acc-1", subject = "Физика", dateTime = "19.12.2026, 10:00"))
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        repository.logout()
+
+        assertEquals("/api/v1/auth/mobile/logout", server.takeRequest().path)
+        assertNull(storage.currentToken)
+        assertNull(storage.currentUser)
+        assertTrue(dao.items.isEmpty())
+        val state = repository.sessionState.value as SessionState.Unauthenticated
+        assertNull(state.noticeMessage)
+    }
+
+    @Test
+    fun ssoLogoutOffline_stillCompletesLocalLogoutWithNotice() = runTest {
+        val user = User("acc-1", "student1", "Студент 1", canScan = true)
+        storage.saveSession(user, SessionCredential("s1", AuthMode.SSO, "tok-1", fakeNow + 60_000L))
+        dao.insertIgnore(AttendanceEntity(accountId = "acc-1", subject = "Физика", dateTime = "19.12.2026, 10:00"))
+        server.shutdown()
 
         repository.logout()
 
+        assertNull(storage.currentToken)
         assertNull(storage.currentUser)
-        assertNull(storage.currentToken)
-        assertTrue("Локальная история должна очищаться при выходе", dao.items.isEmpty())
-        assertFalse(repository.isLoggedIn())
-        assertNull(repository.getExpiredSessionEmail())
+        assertTrue(dao.items.isEmpty())
+        val state = repository.sessionState.value as SessionState.Unauthenticated
+        assertEquals(ApiErrorMessages.LOGOUT_LOCAL_ONLY, state.noticeMessage)
     }
 
     @Test
-    fun expiredJwtOnIsLoggedIn_clearsOnlyTokenAndKeepsEmailAndHistory() = runTest {
-        storage.saveSession(
-            User("student1", "Иванов Иван", "student1@tpu.ru", "8К31", User.ROLE_STUDENT),
-            jwtWithExp(System.currentTimeMillis() / 1000 - 120)
-        )
-        dao.insertAll(listOf(AttendanceEntity(1L, "Математика", "", "06.11.2026, 09:00", true)))
+    fun switchingAccountViaSso_deletesPreviousAccountRoomHistory() = runTest {
+        val prevUser = User("acc-old", "old", "Старый Студент", canScan = true)
+        storage.saveSession(prevUser, SessionCredential("s-old", AuthMode.SSO, "tok-old", fakeNow - 10_000L))
+        dao.insertIgnore(AttendanceEntity(accountId = "acc-old", subject = "Чужая пара", dateTime = "19.12.2026, 09:00"))
 
-        assertFalse(repository.isLoggedIn())
-        assertNull(storage.currentToken)
-        assertEquals("student1@tpu.ru", repository.getExpiredSessionEmail())
-        assertEquals(1, dao.items.size)
+        repository.startBrowserAuth()
+        val pending = storage.currentPending!!
+        server.enqueue(MockResponse().setResponseCode(200).setBody(exchangeSuccessJson("tok-new")))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(profileJson("acc-new", "new", "Новый Студент", true)))
+
+        repository.handleAuthCallback(
+            "https://attendance.red.tpu.ru/mobile/auth/android/callback?code=CODE&state=${pending.state}"
+        )
+
+        assertTrue(repository.sessionState.value is SessionState.Authorized)
+        assertTrue("История acc-old должна удаляться при входе acc-new", dao.items.isEmpty())
     }
 
     @Test
-    fun switchingUserOnSameDevice_clearsPreviousUsersAttendanceHistory() = runTest {
-        storage.saveSession(
-            User("student1", "Иванов Иван", "student1@tpu.ru", "8К31", User.ROLE_STUDENT),
-            jwtWithExp(System.currentTimeMillis() / 1000 - 10)
-        )
-        dao.insertAll(listOf(AttendanceEntity(1L, "Чужая пара", "", "06.11.2026, 09:00", true)))
-
-        // Повторный вход того же студента сохраняет историю
-        server.enqueue(MockResponse().setResponseCode(200).setBody(studentLoginJson(username = "student1")))
-        assertEquals(AuthResult.Success, repository.login("student1@tpu.ru", "pass1"))
-        assertEquals(1, dao.items.size)
-
-        // Вход другого студента обязан очистить чужую локальную историю
+    fun legacyLoginCompatibility_stillWorksAndBlocksTeacherRole() = runTest {
         server.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody(studentLoginJson(username = "student2", email = "student2@tpu.ru"))
+            MockResponse().setResponseCode(200).setBody(
+                """{"success":true,"username":"t1","fullName":"Преподаватель","email":"t1@tpu.ru","group":"-","role":"teacher","token":"jwt"}"""
+            )
         )
-        assertEquals(AuthResult.Success, repository.login("student2@tpu.ru", "pass2"))
-        assertTrue("История предыдущего пользователя должна удаляться при смене аккаунта", dao.items.isEmpty())
+        val teacherRes = repository.login("t1@tpu.ru", "pass") as AuthResult.Error
+        assertTrue(teacherRes.message.contains("для студентов"))
+        assertNull(storage.currentToken)
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"success":true,"username":"s1","fullName":"Студент","email":"s1@tpu.ru","group":"8К31","role":"student","token":"jwt"}"""
+            )
+        )
+        assertEquals(AuthResult.Success, repository.login("s1@tpu.ru", "pass"))
+        assertNotNull(storage.currentCredential)
+        assertEquals(AuthMode.LEGACY, storage.currentCredential?.mode)
     }
 }

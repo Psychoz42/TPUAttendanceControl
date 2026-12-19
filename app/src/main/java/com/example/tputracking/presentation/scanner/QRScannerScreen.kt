@@ -105,6 +105,11 @@ fun QRScannerScreen(
         hasPermission = context.hasCameraPermission()
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        isTorchEnabled = false
+        viewModel.cancelActiveScan()
+    }
+
     LaunchedEffect(uiState.hint) {
         uiState.hint?.let { snackbarHostState.showSnackbar(it.message) }
     }
@@ -121,24 +126,35 @@ fun QRScannerScreen(
         }
     }
 
-    BackHandler { onClose() }
+    BackHandler {
+        viewModel.cancelActiveScan()
+        onClose()
+    }
 
     if (showResultDialog) {
         val result = uiState.scanResult
         val isSuccess = result != null
+        val dialogTitle = when {
+            isSuccess -> stringResource(R.string.scanner_success_title)
+            uiState.isUnconfirmed -> stringResource(R.string.scanner_unconfirmed_title)
+            else -> stringResource(R.string.scanner_error_title)
+        }
+        val dialogMessage = when {
+            result != null && result.savedLocally ->
+                stringResource(R.string.scanner_success_message, result.subject, result.time)
+            result != null && !result.savedLocally ->
+                stringResource(R.string.scanner_success_journal_warning, result.subject, result.time)
+            else ->
+                uiState.errorMessage ?: stringResource(R.string.scanner_error_unknown)
+        }
+
         ScanResultDialog(
             isSuccess = isSuccess,
-            title = stringResource(
-                if (isSuccess) R.string.scanner_success_title else R.string.scanner_error_title
-            ),
-            message = if (result != null) {
-                stringResource(R.string.scanner_success_message, result.subject, result.time)
-            } else {
-                uiState.errorMessage ?: stringResource(R.string.scanner_error_unknown)
-            },
+            title = dialogTitle,
+            message = dialogMessage,
             onDismiss = {
                 showResultDialog = false
-                if (isSuccess) {
+                if (isSuccess || uiState.isAccessForbidden) {
                     onClose()
                 } else {
                     viewModel.resetScanner()
@@ -158,14 +174,16 @@ fun QRScannerScreen(
                 isTorchEnabled = isTorchEnabled,
                 onFlashAvailabilityChanged = { hasFlash = it },
                 onQrDetected = { code ->
-                    if (uiState.isScanning) {
+                    if (uiState.isScanning && uiState.rateLimitSecondsRemaining == 0) {
                         viewModel.onQrCodeScanned(code)
                     }
                 },
                 onCameraError = { cameraError = true }
             )
 
-            ScannerOverlay(isScanning = uiState.isScanning && !uiState.isLoading)
+            ScannerOverlay(
+                isScanning = uiState.isScanning && !uiState.isLoading && uiState.rateLimitSecondsRemaining == 0
+            )
         } else if (cameraError) {
             CameraMessage(
                 text = stringResource(R.string.scanner_camera_error),
@@ -215,7 +233,10 @@ fun QRScannerScreen(
                         shape = RoundedCornerShape(14.dp),
                         color = Color.Black.copy(alpha = 0.42f)
                     ) {
-                        IconButton(onClick = onClose) {
+                        IconButton(onClick = {
+                            viewModel.cancelActiveScan()
+                            onClose()
+                        }) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
                                 contentDescription = stringResource(R.string.scanner_close_cd),
@@ -265,7 +286,24 @@ fun QRScannerScreen(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (hasPermission && !cameraError) {
+                if (uiState.rateLimitSecondsRemaining > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.scanner_rate_limit_banner,
+                                uiState.rateLimitSecondsRemaining
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                } else if (hasPermission && !cameraError) {
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = Color.Black.copy(alpha = 0.55f)
@@ -281,7 +319,10 @@ fun QRScannerScreen(
                 }
 
                 Button(
-                    onClick = onClose,
+                    onClick = {
+                        viewModel.cancelActiveScan()
+                        onClose()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),

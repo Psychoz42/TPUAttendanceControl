@@ -3,7 +3,20 @@
     <string name="app_title">考勤管理系统</string>
     <string name="app_subtitle">托木斯克理工大学</string>
 
-    <!-- Login -->
+    <!-- Splash / Session transitions -->
+    <string name="session_loading">正在检查会话…</string>
+    <string name="session_exchanging">正在完成登录…</string>
+    <string name="session_checking_profile">正在验证资料…</string>
+    <string name="session_logging_out">正在退出登录…</string>
+
+    <!-- Login (TPU SSO + optional debug legacy) -->
+    <string name="login_sso_title">使用 TPU 账号登录</string>
+    <string name="login_sso_description">将打开系统浏览器以通过 TPU 官方认证安全登录。本应用不会索取或保存您的密码。</string>
+    <string name="login_sso_button">通过 TPU 登录</string>
+    <string name="login_sso_in_progress">正在等待浏览器完成登录…</string>
+    <string name="login_sso_cancel_hint">如果您关闭了浏览器，请点击上方按钮重试。</string>
+    <string name="login_privacy_policy">隐私政策</string>
+    <string name="login_legacy_toggle">调试用旧版登录 (debug)</string>
     <string name="login_email_label">校园电子邮箱</string>
     <string name="login_email_placeholder">name@tpu.ru</string>
     <string name="login_password_label">密码</string>
@@ -13,54 +26,68 @@
     <string name="login_hide_password">隐藏密码</string>
     <string name="login_logo_cd">TPU 校徽</string>
 
+    <!-- Access Denied / Temporary Error -->
+    <string name="access_denied_title">暂无扫码权限</string>
+    <string name="access_denied_student_body">您的账号当前未被授予在移动应用中扫码签到的权限。请联系授课教师或支持团队。</string>
+    <string name="access_denied_teacher_body">移动应用用于课堂签到。教师工作台、课程管理及考勤表请访问网页端。</string>
+    <string name="access_denied_open_website">打开网页端</string>
+    <string name="access_denied_recheck">重新检查权限</string>
+    <string name="temp_error_title">网络连接暂时异常</string>
+    <string name="temp_error_retry">重试</string>
+
     <!-- Home -->
     <string name="home_ready_title">准备好上课了吗？</string>
     <string name="home_ready_subtitle">将摄像头对准教室屏幕上的动态二维码即可完成签到</string>
     <string name="home_scan_button">扫描二维码</string>
-    <string name="home_recent_lessons">最近课程</string>
-    <string name="home_archive">历史记录</string>
-    <string name="home_empty_title">暂无签到记录</string>
-    <string name="home_empty_subtitle">扫描课程二维码后，签到记录将显示在这里</string>
-    <string name="home_stats_visited">已签到课程</string>
+    <string name="home_recent_lessons">最近签到</string>
+    <string name="home_journal_caption">此设备上已确认的签到记录</string>
+    <string name="home_archive">记录</string>
+    <string name="home_empty_title">暂无已确认的签到记录</string>
+    <string name="home_empty_subtitle">扫描课堂二维码后，已确认记录将保存在此设备上</string>
+    <string name="home_stats_visited">本设备已确认</string>
     <string name="home_logout_cd">退出登录</string>
     <string name="home_logout_title">确认退出登录？</string>
-    <string name="home_logout_message">此设备上的个人资料、会话令牌和本地签到记录将被清除。</string>
+    <string name="home_logout_message">会话将被注销，此设备上的个人资料和本地签到记录将被清除。</string>
     <string name="home_logout_confirm">退出</string>
     <string name="home_logout_cancel">取消</string>
 
     <!-- Status badges -->
-    <string name="status_visited">已签到</string>
-    <string name="status_missed">缺勤</string>
+    <string name="status_visited">已确认</string>
 
     <!-- History -->
-    <string name="history_title">签到历史</string>
+    <string name="history_title">已确认签到记录</string>
+    <string name="history_subtitle_device">此设备上的本地记录</string>
     <string name="history_back_cd">返回</string>
     <string name="history_search_placeholder">按课程名称搜索</string>
     <string name="history_clear_search_cd">清除搜索</string>
     <string name="history_filter_all">全部</string>
-    <string name="history_total_count">共 %1$d 条记录</string>
-    <string name="history_empty_title">暂无历史记录</string>
-    <string name="history_empty_subtitle">扫描二维码签到后，课程记录将保存在这里</string>
+    <string name="history_total_count">本设备已确认：%1$d 条</string>
+    <string name="history_empty_title">暂无记录</string>
+    <string name="history_empty_subtitle">服务器确认的签到记录将保存在此设备上</string>
     <string name="history_not_found_title">未找到匹配记录</string>
     <string name="history_not_found_subtitle">请尝试修改搜索关键词或重置课程筛选</string>
 
     <!-- Scanner -->
     <string name="scanner_title">二维码扫描</string>
     <string name="scanner_hint">请将二维码置于扫描框中央</string>
+    <string name="scanner_rate_limit_banner">请求过于频繁，请 %1$d 秒后重试</string>
     <string name="scanner_cancel">取消扫描</string>
     <string name="scanner_close_cd">关闭扫描器</string>
     <string name="scanner_torch_on_cd">打开手电筒</string>
     <string name="scanner_torch_off_cd">关闭手电筒</string>
     <string name="scanner_camera_error">无法启动摄像头，请关闭后重新打开扫描器。</string>
     <string name="scanner_camera_error_retry">关闭</string>
-    <string name="scanner_permission_permanently_denied">摄像头权限已在系统设置中被禁用，请在设置中为 TPUTracking 开启权限。</string>
+    <string name="scanner_permission_permanently_denied">摄像头权限已在系统设置中被禁用，请在设置中开启权限。</string>
     <string name="scanner_permission_rationale">扫描课堂二维码需要访问摄像头权限。</string>
     <string name="scanner_open_settings">打开设置</string>
     <string name="scanner_grant_permission">允许使用摄像头</string>
-    <string name="scanner_success_title">签到成功</string>
-    <string name="scanner_success_message">课程“%1$s”（%2$s）已保存到您的签到历史。</string>
+    <string name="scanner_success_title">签到已确认</string>
+    <string name="scanner_success_message">课程“%1$s”（%2$s）已由服务器确认并保存到本地记录。</string>
+    <string name="scanner_success_journal_warning">服务器已确认签到（“%1$s”，%2$s），但本地记录未能更新。</string>
+    <string name="scanner_unconfirmed_title">签到未确认</string>
     <string name="scanner_error_title">签到失败</string>
     <string name="scanner_error_unknown">发生未知错误</string>
     <string name="scanner_dialog_ok">完成</string>
     <string name="scanner_dialog_retry">重试</string>
+    <string name="scanner_dialog_close">关闭</string>
 </resources>

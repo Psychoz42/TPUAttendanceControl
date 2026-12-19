@@ -131,7 +131,15 @@ class BackendE2ETest {
 
         // Подменяем токен на недействительный: так сервер отвечает после смены JWT_SECRET
         val prefs = UserPreferences(app)
-        prefs.saveSession(prefs.user.first()!!, "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.invalid")
+        prefs.saveSession(
+            prefs.user.first()!!,
+            com.example.tputracking.domain.model.SessionCredential(
+                sessionId = "test-expired",
+                mode = com.example.tputracking.domain.model.AuthMode.LEGACY,
+                token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.invalid",
+                expiresAtMillis = null
+            )
+        )
 
         val teacher = teacherToken()
         val code = post("/attendance/createEvent", """{"event_name":"После истечения","event_time":"10:00"}""", teacher)

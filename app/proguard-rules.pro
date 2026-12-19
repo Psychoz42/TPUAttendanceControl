@@ -6,7 +6,7 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Gson заполняет DTO через рефлексию: имена полей должны совпадать с JSON-ключами,
-# поэтому классы DTO не обфусцируем.
+# поэтому классы DTO (включая mobile/exchange, mobile/me и scan) не обфусцируем.
 -keepattributes Signature, *Annotation*
 -keep class com.example.tputracking.data.remote.dto.** { <fields>; <init>(...); }
 

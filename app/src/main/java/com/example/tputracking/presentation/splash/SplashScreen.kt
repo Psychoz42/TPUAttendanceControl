@@ -25,7 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.example.tputracking.R
 
 @Composable
-fun SplashScreen() {
+fun SplashScreen(
+    statusText: String? = null
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -63,7 +65,7 @@ fun SplashScreen() {
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = stringResource(R.string.app_subtitle),
+                text = statusText ?: stringResource(R.string.app_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

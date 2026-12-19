@@ -1,19 +1,17 @@
 package com.example.tputracking.domain.model
 
 enum class ScanErrorReason {
-    /** В QR не код посещения (посторонний QR) */
     INVALID_FORMAT,
-
-    /** Код устарел или занятие закрыто: QR на экране меняется, нужно просто сканировать дальше */
     INVALID_QR,
-
-    /** Токен истёк или неверный */
     UNAUTHORIZED,
-
+    FORBIDDEN,
+    RATE_LIMITED,
+    UNCONFIRMED,
     OTHER
 }
 
 class ScanException(
     val reason: ScanErrorReason,
-    message: String
+    override val message: String,
+    val retryAfterSeconds: Int? = null
 ) : Exception(message)

@@ -1,13 +1,21 @@
 package com.example.tputracking.presentation.login
 
 import com.example.tputracking.data.remote.dto.LoginRequest
+import com.example.tputracking.data.remote.dto.MobileExchangeRequest
+import com.example.tputracking.data.remote.dto.MobileExchangeResponse
+import com.example.tputracking.domain.model.AuthMode
 import com.example.tputracking.domain.model.AuthResult
+import com.example.tputracking.domain.model.SessionCredential
+import com.example.tputracking.domain.model.SessionState
 import com.example.tputracking.domain.model.User
 import com.example.tputracking.domain.repository.AuthRepository
 import com.example.tputracking.testutil.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -16,13 +24,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * Проверка безопасности экрана входа:
- * - валидация домена @tpu.ru и непустого пароля;
- * - очистка пароля из состояния после успешного входа;
- * - маскировка пароля в toString() моделей состояния и сетевого запроса;
- * - подстановка email при истёкшей сессии.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoginViewModelTest {
 
@@ -31,11 +32,20 @@ class LoginViewModelTest {
 
     private class FakeAuthRepository(
         private val expiredEmail: String? = null,
-        private val loginResult: AuthResult = AuthResult.Success
+        private val loginResult: AuthResult = AuthResult.Success,
+        private val browserStartResult: Result<String> =
+            Result.success("https://attendance.red.tpu.ru/api/v1/auth/mobile/start?platform=android&state=s")
     ) : AuthRepository {
+        override val sessionState: StateFlow<SessionState> = MutableStateFlow(SessionState.Unauthenticated())
         var loginCalls = 0
         var lastEmail: String? = null
         var lastPassword: String? = null
+
+        override suspend fun startBrowserAuth(): Result<String> = browserStartResult
+        override suspend fun handleAuthCallback(rawCallbackUri: String) = Unit
+        override suspend fun cancelPendingBrowserAuth() = Unit
+        override suspend fun initializeSession() = Unit
+        override suspend fun refreshProfile() = Unit
 
         override suspend fun login(email: String, password: String): AuthResult {
             loginCalls++
@@ -52,7 +62,21 @@ class LoginViewModelTest {
     }
 
     @Test
-    fun nonTpuEmailOrEmptyPassword_blocksLoginRequest() = runTest {
+    fun startTpuBrowserLogin_emitsHttpsStartUrl() = runTest {
+        val repo = FakeAuthRepository()
+        val vm = LoginViewModel(repo)
+        var emitted: String? = null
+        val job = launch { emitted = vm.browserAuthUrl.first() }
+
+        vm.startTpuBrowserLogin()
+        advanceUntilIdle()
+        job.cancel()
+
+        assertTrue(emitted!!.startsWith("https://attendance.red.tpu.ru/api/v1/auth/mobile/start"))
+    }
+
+    @Test
+    fun nonTpuEmailOrEmptyPassword_blocksLegacyLoginRequest() = runTest {
         val repo = FakeAuthRepository()
         val vm = LoginViewModel(repo)
         advanceUntilIdle()
@@ -68,7 +92,7 @@ class LoginViewModelTest {
     }
 
     @Test
-    fun successfulLogin_clearsPasswordFromUiStateAndPreservesPasswordSpaces() = runTest {
+    fun successfulLegacyLogin_clearsPasswordFromUiState() = runTest {
         val repo = FakeAuthRepository(loginResult = AuthResult.Success)
         val vm = LoginViewModel(repo)
         advanceUntilIdle()
@@ -81,28 +105,27 @@ class LoginViewModelTest {
         assertEquals("student@tpu.ru", repo.lastEmail)
         assertEquals(" pass with spaces ", repo.lastPassword)
         assertTrue(vm.uiState.value.isAuthorized)
-        assertEquals("Пароль обязан очищаться из памяти после входа", "", vm.uiState.value.password)
+        assertEquals("", vm.uiState.value.password)
     }
 
     @Test
-    fun expiredSession_prefillsEmailAndShowsNeutralInfoMessage() = runTest {
-        val repo = FakeAuthRepository(expiredEmail = "ivanov@tpu.ru")
-        val vm = LoginViewModel(repo)
-        advanceUntilIdle()
+    fun toString_neverExposesSecretsAcrossAuthModels() {
+        val secretPass = "FakePass_42"
+        val secretCode = "FakeCode_99"
+        val secretVerifier = "FakeVerifier_88"
+        val secretToken = "FakeToken_77"
 
-        assertEquals("ivanov@tpu.ru", vm.uiState.value.email)
-        assertEquals("Сессия истекла, войдите снова", vm.uiState.value.infoMessage)
-    }
+        val uiState = LoginUiState(email = "student@tpu.ru", password = secretPass)
+        val loginReq = LoginRequest(email = "student@tpu.ru", password = secretPass)
+        val exchangeReq = MobileExchangeRequest("android", secretCode, "FakeState_66", secretVerifier)
+        val exchangeResp = MobileExchangeResponse(token = secretToken, expiresAt = "2027-01-01T00:00:00Z")
+        val cred = SessionCredential("s1", AuthMode.SSO, secretToken, 123L)
 
-    @Test
-    fun toString_neverExposesRawPassword() {
-        val secret = "MyVerySecretTpuPassword_42"
-        val uiState = LoginUiState(email = "student@tpu.ru", password = secret)
-        val request = LoginRequest(email = "student@tpu.ru", password = secret)
-
-        assertFalse(uiState.toString().contains(secret))
-        assertFalse(request.toString().contains(secret))
-        assertTrue(uiState.toString().contains("password=***"))
-        assertTrue(request.toString().contains("password=***"))
+        assertFalse(uiState.toString().contains(secretPass))
+        assertFalse(loginReq.toString().contains(secretPass))
+        assertFalse(exchangeReq.toString().contains(secretCode))
+        assertFalse(exchangeReq.toString().contains(secretVerifier))
+        assertFalse(exchangeResp.toString().contains(secretToken))
+        assertFalse(cred.toString().contains(secretToken))
     }
 }

@@ -13,39 +13,31 @@ interface AttendanceDao {
 
     @Query("""
         SELECT * FROM attendance
+        WHERE accountId = :accountId
         ORDER BY id DESC
     """)
-    fun getAttendancePaging():
-            PagingSource<Int, AttendanceEntity>
+    fun getAttendancePaging(accountId: String): PagingSource<Int, AttendanceEntity>
 
     @Query("""
         SELECT * FROM attendance
-        WHERE subject LIKE '%' || :query || '%'
-           OR dateTime LIKE '%' || :query || '%'
+        WHERE accountId = :accountId
+          AND (subject LIKE '%' || :query || '%' OR dateTime LIKE '%' || :query || '%')
         ORDER BY id DESC
     """)
-    fun getAttendancePagingFiltered(query: String):
-            PagingSource<Int, AttendanceEntity>
+    fun getAttendancePagingFiltered(accountId: String, query: String): PagingSource<Int, AttendanceEntity>
 
-    @Query("SELECT COUNT(*) FROM attendance")
-    fun observeCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM attendance WHERE accountId = :accountId AND visited = 1")
+    fun observeCount(accountId: String): Flow<Int>
 
-    @Query("SELECT DISTINCT subject FROM attendance ORDER BY subject ASC")
-    fun observeSubjects(): Flow<List<String>>
+    @Query("SELECT DISTINCT subject FROM attendance WHERE accountId = :accountId ORDER BY subject ASC")
+    fun observeSubjects(accountId: String): Flow<List<String>>
 
-    @Insert(
-        onConflict =
-            OnConflictStrategy.REPLACE
-    )
-    suspend fun insertAll(
-        items: List<AttendanceEntity>
-    )
+    /** Атомарная вставка с игнорированием эвристического дубликата (accountId, subject, dateTime). */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(item: AttendanceEntity): Long
 
-    @Query("SELECT EXISTS(SELECT 1 FROM attendance WHERE subject = :subject AND dateTime = :dateTime)")
-    suspend fun exists(
-        subject: String,
-        dateTime: String
-    ): Boolean
+    @Query("DELETE FROM attendance WHERE accountId = :accountId")
+    suspend fun deleteForAccount(accountId: String)
 
     @Query("DELETE FROM attendance")
     suspend fun clearAll()

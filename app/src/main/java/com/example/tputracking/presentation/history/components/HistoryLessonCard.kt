@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Card
@@ -36,20 +35,13 @@ import androidx.compose.ui.unit.dp
 import com.example.tputracking.R
 import com.example.tputracking.presentation.history.model.AttendanceHistoryUi
 
+/** Карточка подтверждённой сервером отметки в локальном журнале устройства. */
 @Composable
 fun HistoryLessonCard(
     lesson: AttendanceHistoryUi
 ) {
-    val badgeBg = if (lesson.visited) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.errorContainer
-    }
-    val badgeFg = if (lesson.visited) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onErrorContainer
-    }
+    val badgeBg = MaterialTheme.colorScheme.primaryContainer
+    val badgeFg = MaterialTheme.colorScheme.onPrimaryContainer
 
     Card(
         modifier = Modifier
@@ -74,11 +66,7 @@ fun HistoryLessonCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (lesson.visited) {
-                            Icons.Outlined.CheckCircle
-                        } else {
-                            Icons.Outlined.Cancel
-                        },
+                        imageVector = Icons.Outlined.CheckCircle,
                         contentDescription = null,
                         tint = badgeFg,
                         modifier = Modifier.size(20.dp)
@@ -122,9 +110,7 @@ fun HistoryLessonCard(
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = stringResource(
-                        if (lesson.visited) R.string.status_visited else R.string.status_missed
-                    ),
+                    text = stringResource(R.string.status_visited),
                     color = badgeFg,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold

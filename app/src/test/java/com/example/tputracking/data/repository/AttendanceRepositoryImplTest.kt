@@ -1,32 +1,36 @@
 package com.example.tputracking.data.repository
 
-import androidx.paging.PagingSource
-import com.example.tputracking.data.local.dao.AttendanceDao
-import com.example.tputracking.data.local.entity.AttendanceEntity
+import com.example.tputracking.data.remote.ApiErrorMessages
 import com.example.tputracking.data.remote.api.AttendanceApiService
+import com.example.tputracking.domain.model.AuthMode
 import com.example.tputracking.domain.model.ScanErrorReason
 import com.example.tputracking.domain.model.ScanException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import com.example.tputracking.domain.model.SessionCredential
+import com.example.tputracking.domain.model.User
+import com.example.tputracking.testutil.FakeSessionStorage
+import com.example.tputracking.testutil.InMemoryAttendanceDao
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
-/** Разбор ответов /attendance/scan по контракту бэкенда (MOBILE_PLAN.md, раздел 2). */
+/** Разбор ответов /attendance/scan, изоляция по accountId, 403/429/UNCONFIRMED и сбой локального журнала. */
 class AttendanceRepositoryImplTest {
 
     private lateinit var server: MockWebServer
-    private lateinit var dao: FakeAttendanceDao
+    private lateinit var dao: InMemoryAttendanceDao
+    private lateinit var storage: FakeSessionStorage
     private lateinit var repository: AttendanceRepositoryImpl
 
     private val validCode = "cUItAEaYzhUjwCpm"
+    private val activeUser = User("acc-1", "student1", "Иванов Иван", canScan = true)
 
     @Before
     fun setUp() {
@@ -37,8 +41,9 @@ class AttendanceRepositoryImplTest {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(AttendanceApiService::class.java)
-        dao = FakeAttendanceDao()
-        repository = AttendanceRepositoryImpl(api, dao, currentDate = { "06.11.2026" })
+        dao = InMemoryAttendanceDao()
+        storage = FakeSessionStorage(activeUser, "tok-1", mode = AuthMode.SSO, sessionId = "s1")
+        repository = AttendanceRepositoryImpl(api, dao, storage, currentDate = { "19.12.2026" })
     }
 
     @After
@@ -59,15 +64,18 @@ class AttendanceRepositoryImplTest {
         result.exceptionOrNull() as ScanException
 
     @Test
-    fun success_savesLessonWithDateAndSendsOnlyQrCode() = runTest {
+    fun success_savesLessonBoundToAccountIdAndSendsOnlyQrCode() = runTest {
         enqueueJson("""{"success": true, "subject": "Математика", "time": "09:05"}""")
 
         val result = repository.scanQrCode(validCode)
 
         assertTrue(result.isSuccess)
-        assertEquals("Математика", result.getOrThrow().subject)
+        val data = result.getOrThrow()
+        assertEquals("Математика", data.subject)
+        assertTrue(data.savedLocally)
         assertEquals(1, dao.items.size)
-        assertEquals("06.11.2026, 09:05", dao.items[0].dateTime)
+        assertEquals("acc-1", dao.items[0].accountId)
+        assertEquals("19.12.2026, 09:05", dao.items[0].dateTime)
 
         val request = server.takeRequest()
         assertEquals("/api/v1/attendance/scan", request.path)
@@ -87,6 +95,31 @@ class AttendanceRepositoryImplTest {
     }
 
     @Test
+    fun localDbInsertFailure_stillReturnsServerConfirmedWithSavedLocallyFalse() = runTest {
+        dao.failOnInsert = true
+        enqueueJson("""{"success": true, "subject": "Физика", "time": "10:25"}""")
+
+        val result = repository.scanQrCode(validCode)
+
+        assertTrue("Серверное подтверждение не должно объявляться неудачей", result.isSuccess)
+        assertFalse(result.getOrThrow().savedLocally)
+        assertTrue(dao.items.isEmpty())
+    }
+
+    @Test
+    fun invalidTimeOrBlankSubjectWithSuccessTrue_isTreatedAsUnconfirmed() = runTest {
+        enqueueJson("""{"success": true, "subject": "Математика", "time": "25:99"}""")
+        val badTime = failureOf(repository.scanQrCode(validCode))
+        assertEquals(ScanErrorReason.UNCONFIRMED, badTime.reason)
+        assertEquals(ApiErrorMessages.SCAN_UNCONFIRMED, badTime.message)
+
+        enqueueJson("""{"success": true, "subject": "   ", "time": "09:05"}""")
+        val blankSubject = failureOf(repository.scanQrCode(validCode))
+        assertEquals(ScanErrorReason.UNCONFIRMED, blankSubject.reason)
+        assertTrue(dao.items.isEmpty())
+    }
+
+    @Test
     fun invalidQrWithHttp200_isTypedErrorAndNotSaved() = runTest {
         enqueueJson("""{"success": false, "code": "INVALID_QR", "message": "QR code is invalid or expired"}""")
 
@@ -98,77 +131,51 @@ class AttendanceRepositoryImplTest {
     }
 
     @Test
-    fun errorCodesWithHttp200_mapToRussianMessages() = runTest {
-        val expected = mapOf(
-            "UNKNOWN_USER" to "Ваш аккаунт не найден в системе. Обратитесь к преподавателю",
-            "DB_ERROR" to "Не удалось отметить посещение. Попробуйте ещё раз",
-            "INTERNAL_ERROR" to "Не удалось отметить посещение. Попробуйте ещё раз",
-            "INVALID_DATA_FORMAT" to "Не удалось отметить посещение. Попробуйте ещё раз",
-            "SOMETHING_NEW" to "Ошибка сервера. Попробуйте позже"
-        )
-        for ((code, message) in expected) {
-            enqueueJson("""{"success": false, "code": "$code", "message": "english text"}""")
-            val error = failureOf(repository.scanQrCode(validCode))
-            assertEquals(code, message, error.message)
-            assertEquals(code, ScanErrorReason.OTHER, error.reason)
-        }
+    fun http403_returnsDedicatedForbiddenReasonWithoutCallingUserTeacher() = runTest {
+        enqueueJson("""{"success": false, "code": "FORBIDDEN"}""", code = 403)
+
+        val error = failureOf(repository.scanQrCode(validCode))
+
+        assertEquals(ScanErrorReason.FORBIDDEN, error.reason)
+        assertFalse(error.message!!.contains("преподавател", ignoreCase = true))
         assertTrue(dao.items.isEmpty())
     }
 
     @Test
-    fun unauthorized401_isTypedError() = runTest {
-        enqueueJson("""{"success": false, "code": "UNAUTHORIZED", "message": "invalid token"}""", code = 401)
-
-        val error = failureOf(repository.scanQrCode(validCode))
-
-        assertEquals(ScanErrorReason.UNAUTHORIZED, error.reason)
-        assertEquals("Сессия истекла. Войдите снова", error.message)
-    }
-
-    @Test
-    fun forbidden403_showsStudentsOnly() = runTest {
-        enqueueJson("""{"success": false, "code": "FORBIDDEN", "message": "forbidden"}""", code = 403)
-
-        val error = failureOf(repository.scanQrCode(validCode))
-
-        assertEquals("Отмечаться могут только студенты", error.message)
-    }
-
-    @Test
-    fun tooManyRequests429_usesRetryAfter() = runTest {
+    fun http429_returnsDedicatedRateLimitedReasonWithRetryAfter() = runTest {
         server.enqueue(
             MockResponse()
                 .setResponseCode(429)
-                .setHeader("Retry-After", "17")
-                .setBody("""{"success": false, "code": "TOO_MANY_REQUESTS", "message": "too many"}""")
+                .setHeader("Retry-After", "45")
+                .setBody("""{"success": false, "code": "TOO_MANY_REQUESTS"}""")
         )
+        val withHeader = failureOf(repository.scanQrCode(validCode))
+        assertEquals(ScanErrorReason.RATE_LIMITED, withHeader.reason)
+        assertEquals(45, withHeader.retryAfterSeconds)
 
-        val error = failureOf(repository.scanQrCode(validCode))
-
-        assertEquals("Слишком много попыток. Подождите 17 с", error.message)
+        server.enqueue(MockResponse().setResponseCode(429))
+        val withoutHeader = failureOf(repository.scanQrCode(validCode))
+        assertEquals(ScanErrorReason.RATE_LIMITED, withoutHeader.reason)
+        assertEquals(60, withoutHeader.retryAfterSeconds)
     }
 
     @Test
-    fun htmlFromProxy502_doesNotCrash() = runTest {
+    fun dbErrorHtml502AndNetworkLoss_returnUnconfirmedWithoutWritingHistory() = runTest {
+        enqueueJson("""{"success": false, "code": "DB_ERROR"}""")
+        assertEquals(ScanErrorReason.UNCONFIRMED, failureOf(repository.scanQrCode(validCode)).reason)
+
         server.enqueue(MockResponse().setResponseCode(502).setBody("<html>Bad Gateway</html>"))
+        assertEquals(ScanErrorReason.UNCONFIRMED, failureOf(repository.scanQrCode(validCode)).reason)
 
-        val error = failureOf(repository.scanQrCode(validCode))
-
-        assertEquals("Ошибка сервера. Попробуйте позже", error.message)
-    }
-
-    @Test
-    fun htmlWithHttp200_doesNotCrash() = runTest {
-        server.enqueue(MockResponse().setResponseCode(200).setBody("<html>parking</html>"))
-
-        val error = failureOf(repository.scanQrCode(validCode))
-
-        assertEquals("Ошибка сервера. Попробуйте позже", error.message)
+        server.shutdown()
+        val offline = failureOf(repository.scanQrCode(validCode))
+        assertEquals(ScanErrorReason.UNCONFIRMED, offline.reason)
+        assertEquals(ApiErrorMessages.SCAN_UNCONFIRMED, offline.message)
         assertTrue(dao.items.isEmpty())
     }
 
     @Test
-    fun foreignQr_isRejectedLocallyWithoutRequest() = runTest {
+    fun invalidQrFormat_doesNotCallServer() = runTest {
         for (content in listOf("https://example.com/abc", "short", "cUItAEaYzhUjwCp!", "")) {
             val error = failureOf(repository.scanQrCode(content))
             assertEquals(content, ScanErrorReason.INVALID_FORMAT, error.reason)
@@ -177,38 +184,29 @@ class AttendanceRepositoryImplTest {
     }
 
     @Test
-    fun serverDown_showsNoConnection() = runTest {
-        server.shutdown()
-
-        val error = failureOf(repository.scanQrCode(validCode))
-
-        assertEquals("Нет соединения с сервером", error.message)
-    }
-
-    private class FakeAttendanceDao : AttendanceDao {
-
-        val items = mutableListOf<AttendanceEntity>()
-
-        override fun getAttendancePaging(): PagingSource<Int, AttendanceEntity> =
-            throw UnsupportedOperationException()
-
-        override fun getAttendancePagingFiltered(query: String): PagingSource<Int, AttendanceEntity> =
-            throw UnsupportedOperationException()
-
-        override fun observeCount(): Flow<Int> = flowOf(items.size)
-
-        override fun observeSubjects(): Flow<List<String>> =
-            flowOf(items.map { it.subject }.distinct().sorted())
-
-        override suspend fun insertAll(items: List<AttendanceEntity>) {
-            this.items += items
+    fun accountChangedDuringInFlightScan_doesNotWriteToNewUsersJournal() = runTest {
+        val switchingApi = object : AttendanceApiService {
+            override suspend fun scanQrCode(request: com.example.tputracking.data.remote.dto.ScanQrRequest) =
+                retrofit2.Response.success(
+                    com.example.tputracking.data.remote.dto.ScanQrResponse(
+                        success = true,
+                        subject = "Математика",
+                        time = "09:05"
+                    )
+                ).also {
+                    // Эмулируем смену пользователя, пока сетевой запрос выполнялся
+                    storage.saveSession(
+                        User("acc-2", "other", "Другой Студент", canScan = true),
+                        SessionCredential("s2", AuthMode.SSO, "tok-2", Long.MAX_VALUE)
+                    )
+                }
         }
+        val repo = AttendanceRepositoryImpl(switchingApi, dao, storage, currentDate = { "19.12.2026" })
 
-        override suspend fun exists(subject: String, dateTime: String): Boolean =
-            items.any { it.subject == subject && it.dateTime == dateTime }
+        val result = repo.scanQrCode(validCode)
 
-        override suspend fun clearAll() {
-            items.clear()
-        }
+        assertTrue(result.isFailure)
+        assertEquals(ScanErrorReason.UNAUTHORIZED, failureOf(result).reason)
+        assertTrue("Отметка старой сессии не должна писаться после смены аккаунта", dao.items.isEmpty())
     }
 }

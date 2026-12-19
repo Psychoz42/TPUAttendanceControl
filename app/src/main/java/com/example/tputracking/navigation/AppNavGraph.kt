@@ -1,155 +1,82 @@
 package com.example.tputracking.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.navigation.NavHostController
+import androidx.compose.runtime.key
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.navigation
-import com.example.tputracking.navigation.auth.authNavGraph
+import androidx.navigation.compose.rememberNavController
+import com.example.tputracking.R
+import com.example.tputracking.domain.model.SessionState
 import com.example.tputracking.navigation.main.mainNavGraph
+import com.example.tputracking.presentation.AppViewModelProvider
+import com.example.tputracking.presentation.login.LoginScreen
+import com.example.tputracking.presentation.login.LoginViewModel
+import com.example.tputracking.presentation.session.AccessDeniedScreen
+import com.example.tputracking.presentation.session.TemporaryErrorScreen
 import com.example.tputracking.presentation.splash.SplashScreen
 import com.example.tputracking.presentation.splash.SplashViewModel
 
 @Composable
 fun AppNavGraph(
-    navController: NavHostController,
     splashViewModel: SplashViewModel
 ) {
+    val sessionState by splashViewModel.sessionState.collectAsState()
 
-    val splashState by
-    splashViewModel
-        .uiState
-        .collectAsState()
-
-    val sessionActive by
-    splashViewModel
-        .sessionActive
-        .collectAsState()
-
-    LaunchedEffect(
-        splashState.isLoading
-    ) {
-
-        // Эффект перезапускается при пересоздании Activity (поворот экрана),
-        // поэтому начальную навигацию выполняем только с экрана запуска
-        if (!splashState.isLoading &&
-            navController.currentDestination?.route == Routes.Splash.route
-        ) {
-
-            if (splashState.isAuthorized) {
-
-                navController.navigate(
-                    Graph.MAIN
-                ) {
-
-                    popUpTo(
-                        Routes.Splash.route
-                    ) {
-                        inclusive = true
-                    }
-                }
-
-            } else {
-
-                navController.navigate(
-                    Graph.AUTH
-                ) {
-
-                    popUpTo(
-                        Routes.Splash.route
-                    ) {
-                        inclusive = true
-                    }
-                }
-            }
+    when (val state = sessionState) {
+        SessionState.Loading -> {
+            SplashScreen(statusText = stringResource(R.string.session_loading))
         }
-    }
 
-    // Токен сброшен (401, выход): открываем вход и очищаем стек
-    LaunchedEffect(
-        sessionActive
-    ) {
+        SessionState.ExchangingCode -> {
+            SplashScreen(statusText = stringResource(R.string.session_exchanging))
+        }
 
-        val route = navController.currentDestination?.route
+        SessionState.CheckingProfile -> {
+            SplashScreen(statusText = stringResource(R.string.session_checking_profile))
+        }
 
-        if (sessionActive == false &&
-            route != null &&
-            route != Routes.Splash.route &&
-            route != Routes.Login.route
-        ) {
+        SessionState.LoggingOut -> {
+            SplashScreen(statusText = stringResource(R.string.session_logging_out))
+        }
 
-            navController.navigate(
-                Graph.AUTH
-            ) {
+        is SessionState.Unauthenticated,
+        SessionState.BrowserAuthInProgress -> {
+            val loginViewModel: LoginViewModel = viewModel(factory = AppViewModelProvider.Factory)
+            LoginScreen(viewModel = loginViewModel)
+        }
 
-                popUpTo(
-                    navController.graph.id
+        is SessionState.AccessDenied -> {
+            AccessDeniedScreen(
+                user = state.user,
+                onRecheckPermissions = splashViewModel::refreshProfile,
+                onLogout = splashViewModel::logout
+            )
+        }
+
+        is SessionState.TemporaryError -> {
+            TemporaryErrorScreen(
+                message = state.message,
+                onRetry = splashViewModel::refreshProfile,
+                onLogout = splashViewModel::logout
+            )
+        }
+
+        is SessionState.Authorized -> {
+            // Привязываем NavHost к accountId: при смене пользователя или выходе
+            // полностью пересоздаётся стек навигации и сбрасываются Paging-кэши.
+            key(state.user.accountId) {
+                val navController = rememberNavController()
+                NavHost(
+                    navController = navController,
+                    route = Graph.MAIN,
+                    startDestination = Routes.Home.route
                 ) {
-                    inclusive = true
+                    mainNavGraph(navController)
                 }
             }
-        }
-    }
-
-    NavHost(
-        navController = navController,
-
-        route = Graph.ROOT,
-
-        startDestination =
-            Routes.Splash.route
-    ) {
-
-        composable(
-            route = Routes.Splash.route,
-
-            enterTransition = {
-
-                slideIntoContainer(
-                    AnimatedContentTransitionScope
-                        .SlideDirection.Left,
-
-                    animationSpec =
-                        tween(300)
-                )
-            },
-
-            exitTransition = {
-
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope
-                        .SlideDirection.Left,
-
-                    animationSpec =
-                        tween(300)
-                )
-            }
-        ) {
-
-            SplashScreen()
-        }
-
-        navigation(
-            route = Graph.AUTH,
-            startDestination =
-                Routes.Login.route
-        ) {
-
-            authNavGraph(navController)
-        }
-
-        navigation(
-            route = Graph.MAIN,
-            startDestination =
-                Routes.Home.route
-        ) {
-
-            mainNavGraph(navController)
         }
     }
 }

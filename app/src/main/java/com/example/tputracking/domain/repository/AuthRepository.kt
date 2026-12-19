@@ -1,26 +1,43 @@
 package com.example.tputracking.domain.repository
 
 import com.example.tputracking.domain.model.AuthResult
+import com.example.tputracking.domain.model.SessionState
 import com.example.tputracking.domain.model.User
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 interface AuthRepository {
 
+    val sessionState: StateFlow<SessionState>
+
+    /** Создаёт PKCE + state, сохраняет попытку и возвращает HTTPS URL для системного браузера. */
+    suspend fun startBrowserAuth(): Result<String>
+
+    /** Обрабатывает возврат по App Link (code/error + state). Ошибочная ссылка не меняет сессию. */
+    suspend fun handleAuthCallback(rawCallbackUri: String)
+
+    /** Вызывается при возврате из браузера без callback (пользователь закрыл вкладку). */
+    suspend fun cancelPendingBrowserAuth()
+
+    /** Инициализация при запуске приложения (восстановление сессии / проверка профиля). */
+    suspend fun initializeSession()
+
+    /** Обновление профиля и права canScan с сервера (при старте, возврате из фона и после 403). */
+    suspend fun refreshProfile()
+
+    /** Временный legacy-вход (только для согласованного изолированного тестового режима). */
     suspend fun login(
         email: String,
         password: String
     ): AuthResult
 
-    /** Явный выход: удаляет профиль, токен и локальную историю. */
+    /** Явный выход: серверный отзыв сессии (для SSO), очистка токена, профиля и локального журнала. */
     suspend fun logout()
 
-    /** Есть профиль и действующий токен. Просроченный токен сбрасывается. */
     suspend fun isLoggedIn(): Boolean
 
-    /** true, пока сохранён токен. Становится false после 401, выхода или истечения срока. */
     fun sessionActive(): Flow<Boolean>
 
-    /** Email пользователя, если сессия истекла (профиль есть, токена нет), иначе null. */
     suspend fun getExpiredSessionEmail(): String?
 
     fun getUser(): Flow<User?>
